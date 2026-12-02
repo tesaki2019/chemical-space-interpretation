@@ -1,0 +1,15 @@
+numpy==2.2.6
+pandas==3.1.1
+scipy==1.13.1
+scikit-learn==1.9.1
+umap-learn==0.5.9.post2
+numba==0.68.1
+rdkit==2026.9.1; sys_platform == "darwin" and platform_machine == "arm64"
+rdkit==2026.9.2; sys_platform != "darwin" or platform_machine != "arm64"
+matplotlib==3.11.2
+pillow==13.0.0
+joblib==1.6.0
+ipykernel==7.4.0
+jupyterlab==4.6.6
+
+shap==0.50.0
