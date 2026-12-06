@@ -9,7 +9,7 @@ from rdkit.Chem import rdFMCS, rdFingerprintGenerator, rdSubstructLibrary
 from sklearn.ensemble import RandomForestClassifier
 from . import study_analysis as sa
 
-MCS_TIMEOUT = 600  # seconds per group and fit; use all group members
+MCS_TIMEOUT = 3600  # seconds per group and fit; use all group members
 MCS_THRESHOLD = 0.5
 SHAP_MAX_PER_GROUP = 64
 METHODS = ('mcs_rules', 'scaffold_frequency', 'shap_fragment_rules')
