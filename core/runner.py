@@ -12,6 +12,7 @@ from . import acquire_datasets as ac
 from . import study_analysis as sa
 from . import plot_study as pl
 from . import structural_compare as sc
+from . import manuscript as ms
 
 BASE = Path(__file__).resolve().parents[1]
 DATASETS = [item[1] for item in ac.SPECS]
@@ -84,12 +85,19 @@ def publish(work, slug, stats):
     metrics.to_csv(work / 'metrics.csv', index=False)
     groups.to_csv(work / 'cluster_scaffold_summary.csv', index=False)
     sensitivity.to_csv(work / 'sensitivity.csv', index=False)
-    pl.comparison_overview(pl.load_dataset(BASE, slug, out=work), groups, metrics,
-                           work / 'overview', MODEL_NAMES)
+    d = pl.load_dataset(BASE, slug, out=work)
+    pl.comparison_overview(d, groups, metrics, work / 'overview', MODEL_NAMES)
+    if slug == 'bbbp':
+        pl.paper_figures(d, groups, work / 'manuscript')
     output = BASE / 'results' / slug
     output.mkdir(parents=True, exist_ok=True)
     for name in PUBLIC_FILES:
         shutil.copy2(work / name, output / name)
+    if slug == 'bbbp':
+        paper = BASE / 'results' / 'manuscript'
+        paper.mkdir(parents=True, exist_ok=True)
+        for name in ms.FIGURES[:3]:
+            shutil.copy2(work / 'manuscript' / name, paper / name)
     for obsolete in ('overview.png', 'overview.pdf'):
         (output / obsolete).unlink(missing_ok=True)
     print(f'  Saved: results/{slug}/ ({len(PUBLIC_FILES)} files)')
@@ -106,6 +114,12 @@ def run_dataset(slug):
     print(f'Dataset: {slug.upper()}', flush=True)
     # A new run invalidates the aggregate figure until all results are checked again.
     (BASE / 'results' / 'model_comparison.tiff').unlink(missing_ok=True)
+    paper = BASE / 'results' / 'manuscript'
+    for name in (*ms.TABLES, ms.FIGURES[3]):
+        (paper / name).unlink(missing_ok=True)
+    if slug == 'bbbp':
+        for name in ms.FIGURES[:3]:
+            (paper / name).unlink(missing_ok=True)
     # Downloaded inputs and intermediate files are confined to an OS temporary directory.
     with warnings.catch_warnings(), tempfile.TemporaryDirectory(prefix='chemical-space-') as temp:
         scratch = Path(temp)
@@ -177,27 +191,14 @@ def show_result(result):
 
 
 def show_comparison():
-    """Create the paper-wide score figure only when all 15 new results exist."""
+    """Create article figures and tables only when all 15 matching results exist."""
     from IPython.display import display, Markdown, Image
     from PIL import Image as PILImage
     from io import BytesIO
-    tables = {}
-    for slug in DATASETS:
-        path = BASE / 'results' / slug / 'metrics.csv'
-        if not path.is_file():
-            return
-        table = pd.read_csv(path)
-        if (set(table.model) != set(MODEL_NAMES)
-                or 'mcs_search_scope' not in table
-                or not table.mcs_search_scope.eq('all_group_members').all()
-                or 'mcs_timeout_seconds' not in table
-                or not table.mcs_timeout_seconds.eq(sc.MCS_TIMEOUT).all()
-                or 'mcs_threshold' not in table
-                or not table.mcs_threshold.eq(sc.MCS_THRESHOLD).all()):
-            return  # Do not mix results from different MCS search settings.
-        tables[slug] = table
-    path = BASE / 'results' / 'model_comparison.tiff'
-    pl.cross_dataset_comparison(tables, path, MODEL_NAMES)
+    path = ms.aggregate(BASE / 'results', DATASETS, MODEL_NAMES,
+                        sc.MCS_TIMEOUT, sc.MCS_THRESHOLD, pl.cross_dataset_comparison)
+    if path is None:
+        return
     display(Markdown('**Cross-dataset comparison** — Macro-F1 across all 15 collections.'))
     with PILImage.open(path) as im:
         im.thumbnail((1500,1800)); preview = BytesIO(); im.convert('RGB').save(preview,format='PNG')

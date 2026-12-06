@@ -24,11 +24,19 @@ docker run --rm -p 127.0.0.1:8888:8888 -v "$PWD/results:/work/results" chemical-
 
 Open the JupyterLab URL from the terminal. Run all cells of `notebooks/Chemical_Space_Interpretation.ipynb` (BBBP), followed by `notebooks/Chemical_Space_Interpretation_SI.ipynb` (14 other datasets). Only the dataset lists differ. Internet access is required for the public input files. All analyses start from the original structures and freshly computed UMAP; no saved embedding is used. MCS/SHAP comparisons add computational cost, particularly in the supplementary collections.
 
+For unattended execution on a server with the environment already installed:
+
+```bash
+bash run_all.sh
+```
+
+Use `bash run_all.sh --push` to commit and push only the result files after successful completion (requires configured Git authentication). Run inside tmux for a persistent session. Executed notebook copies are temporary.
+
 ## Analysis
 
 - Select unique, non-isomeric connectivity parents using RDKit (largest carbon-containing fragment, or largest fragment otherwise). Sample at most 20,000 parents using seed 20261128. Compute binary Morgan fingerprints (radius 2, 2,048 bits).
 - UMAP: Jaccard distance, 25 neighbors, minimum distance 0, two dimensions, seed 42, one thread. DBSCAN: radius 0.25 on commonly scaled coordinates, minimum 15 samples. Nonfinite embeddings and noise are excluded from classification and reported separately.
-- **MCS rules:** RDKit FMCS, 50% support among **all** training members of each group (no subsampling), ring-to-ring and complete rings, 600-second timeout per group and fit. Verify that each returned SMARTS matches at least half of the search group. Record the search size, elapsed time, actual support and completion status. On timeout, a valid best-so-far SMARTS is retained only for provisional evaluation, not asserted to be maximal. This MCS baseline is inspired by De Jesus Silva et al.; a completed search is maximal under the chosen RDKit constraints. The 600-second limit is set in `core/structural_compare.py` (`MCS_TIMEOUT`); increasing it may improve completion but can make the study much slower.
+- **MCS rules:** RDKit FMCS, 50% support among **all** training members of each group (no subsampling), ring-to-ring and complete rings, 3600-second timeout per group and fit. Verify that each returned SMARTS matches at least half of the search group. Record the search size, elapsed time, actual support and completion status. On timeout, a valid best-so-far SMARTS is retained only for provisional evaluation, not asserted to be maximal. This MCS baseline is inspired by De Jesus Silva et al.; a completed search is maximal under the chosen RDKit constraints. The 3600-second limit is set in `core/structural_compare.py` (`MCS_TIMEOUT`); increasing it may improve completion but can make the study much slower.
 - **Single-scaffold rules:** choose one Murcko-derived typed or generic query (or no-ring indicator) per group by maximum training one-vs-rest F1. Candidates require at least three training origins, ten matches and ten nonmatches. Measure prevalence in the group and outside it; an exclusive match is relative to the analyzed collection, not to all chemical space.
 - **SHAP fragment rules:** MoVIZ-inspired comparison, not the original KNIME workflow. Fit a multiclass random forest on Morgan bits (64 trees, depth 8, minimum leaf 5, seed 42); compute tree-path-dependent SHAP on up to 64 training members per group. Rank eligible bits by mean signed SHAP contribution when present (absent bits contribute zero to this ranking). Choose the most frequent molecular environment associated with the highest positive bit in the sampled group, then evaluate the representative fragment SMARTS by actual substructure matching. Hashed bits can represent multiple environments; the bit ID and observed environment count are reported. The random forest's score is separate from the fragment-rule score.
 - **Decision trees:** properties alone, scaffolds alone, and both (maximum depth 4, minimum leaf size 10, seed 42). Properties: MolWt, MolLogP, TPSA, HBD, HBA, rotatable bonds, aromatic rings, rings, heteroatoms and fraction sp3. The combined tree is a complementary explanation, not assumed to outperform the single-scaffold rules.
@@ -46,7 +54,22 @@ Each dataset generates exactly four files in `results/<dataset>/`:
 | `cluster_scaffold_summary.csv` | Full-fit query definitions, in/out prevalence, precision, F1, held-out binary scores, MCS search size, support, elapsed time, status and fold timeout counts, tree recall and original-space checks |
 | `sensitivity.csv` | Partition and combined-tree sensitivity |
 
-When all 15 new metric tables exist, a single `results/model_comparison.tiff` (350 dpi) is generated for the paper. No raw data, JSON logs, intermediate tables, PNG or PDF figures are retained in the repository. Downloads and intermediate computations use an automatically removed temporary directory. Notebook tables and image previews are shown inline. Generic scaffold queries ignore atom and bond types; their drawings describe topology only. Exact scaffold matching is reconstructed from the saved scaffold SMILES and query type, not SMARTS alone. MCS and SHAP fragments use their reported SMARTS; drawings show an actual within-group match, not all SMARTS constraints. MCS search can remain incomplete even with a 600-second budget, especially in large, diverse groups. Inspect search status and timeout counts before interpreting comparisons. NA is not zero performance. Increase the budget uniformly and rerun if necessary; do not choose time limits based on which method scores higher. The cross-dataset figure is generated only for tables with matching MCS settings. A dataset may take many hours: up to six searches per group (five validation folds plus full fit), each capped at 600 seconds, in addition to the other analyses.
+Standalone article figures and tables are generated in `results/manuscript/`:
+
+| Output | Contents |
+|---|---|
+| Figure_1.tiff | BBBP UMAP and DBSCAN groups |
+| Figure_2.tiff | BBBP MCS, single-scaffold and SHAP fragment patterns |
+| Figure_3.tiff | BBBP combined tree and split-query structures |
+| Figure_4.tiff | Horizontal cross-dataset Macro-F1 comparison |
+| Table_1.csv | Collection and map counts |
+| Table_2.csv | BBBP model comparison |
+| Table_S1.csv | All model metrics and search settings |
+| Table_S2.csv | All structural rules and prevalence/held-out scores |
+| Table_S3.csv | All sensitivity results |
+| Table_S4.csv | MCS completion and timeout counts |
+
+The 14 non-BBBP overview TIFFs serve as supplementary figures (in notebook dataset order). Figure_4 and the tables are created only after all 15 datasets have matching MCS settings and the BBBP standalone figures exist. No raw data, JSON logs, intermediate tables, PNG or PDF figures are retained in the repository. Downloads and intermediate computations use an automatically removed temporary directory. Notebook tables and image previews are shown inline. Generic scaffold queries ignore atom and bond types; their drawings describe topology only. Exact scaffold matching is reconstructed from the saved scaffold SMILES and query type, not SMARTS alone. MCS and SHAP fragments use their reported SMARTS; drawings show an actual within-group match, not all SMARTS constraints. MCS search can remain incomplete even with a 3600-second budget, especially in large, diverse groups. Inspect search status and timeout counts before interpreting comparisons. NA is not zero performance. Increase the budget uniformly and rerun if necessary; do not choose time limits based on which method scores higher. The cross-dataset figure and tables require matching MCS settings. A dataset may take many hours: up to six searches per group (five validation folds plus full fit), each capped at 3600 seconds, in addition to the other analyses.
 
 ## Data and limitations
 

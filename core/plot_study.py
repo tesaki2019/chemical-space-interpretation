@@ -322,10 +322,47 @@ def draw_extra_tree_patterns(fig,rect,d,features):
                              generic=kind=='generic')
 
 
-def comparison_overview(d, groups, metrics, outpath, model_names):
-    """Single publication image: map, combined tree, all group patterns and CV scores."""
+def draw_structural_patterns(fig, groups, top_start):
+    """Draw every group using identical panels in the overview and paper."""
     methods = [('mcs_rules', 'MCS'), ('scaffold_frequency', 'Single-scaffold'),
                ('shap_fragment_rules', 'SHAP fragment')]
+    clusters = sorted(groups.cluster.unique()) if len(groups) else []
+    width, height = fig.get_size_inches()
+    def rect(x, top, w, h):
+        return [x/width, 1-(top+h)/height, w/width, h/height]
+    if not clusters:
+        ax = fig.add_axes(rect(.45,top_start,13,1));ax.axis('off');ax.text(.5,.5,'No assigned groups',ha='center')
+    for i,c in enumerate(clusters):
+        row, block = divmod(i,2)
+        left, top = .45 + block*6.75, top_start + row*1.65
+        g = groups[groups.cluster==c]
+        n = int(g.in_n.iloc[0])
+        fig.text(left/width,1-top/height,f'C{c}  |  n={n:,}',color=col(c),fontweight='bold',fontsize=10,va='top')
+        for j,(method,title) in enumerate(methods):
+            ax = fig.add_axes(rect(left+j*2.15,top+.25,2.08,1.32));ax.axis('off');ax.set_xlim(0,1);ax.set_ylim(0,1)
+            r = g[g.method==method].iloc[0]
+            status = str(r.status)
+            sub = {'timeout': ' (timeout)', 'invalid_query': ' (invalid query)'}.get(status, '')
+            ax.text(.5,.98,title+sub,ha='center',va='top',fontsize=8.5,fontweight='medium')
+            if r.kind=='absence':
+                ax.text(.5,.57,'No ring scaffold',ha='center',va='center',fontsize=8)
+            elif r.query_smarts or (r.kind=='generic' and r.smiles):
+                try:
+                    example = method != 'scaffold_frequency' and bool(r.get('display_smiles', ''))
+                    depict_into_axes(ax,r.display_smiles if example else r.smiles,[.03,.97,.20,.84],width=700,font_points=8,
+                                     query_smarts=None if example or r.kind=='generic' else r.query_smarts,
+                                     generic=r.kind=='generic', example=example)
+                except (ValueError, RuntimeError):
+                    ax.text(.5,.55,'See query in CSV',ha='center',va='center',fontsize=8)
+            else:
+                ax.text(.5,.55,'No query',ha='center',va='center',fontsize=8)
+            ax.text(.5,.12,f'In {score_text(r.in_rate,".1%")} | out {score_text(r.out_rate,".1%")} | F1 {score_text(r.target_f1,".2f")}',
+                    ha='center',va='center',fontsize=7.6)
+            if r.kind=='generic':ax.text(.5,.03,'Generic topology',ha='center',va='center',fontsize=7)
+
+
+def comparison_overview(d, groups, metrics, outpath, model_names):
+    """Single publication image: map, combined tree, all group patterns and CV scores."""
     clusters = sorted(groups.cluster.unique()) if len(groups) else []
     nrows = max(1, math.ceil(len(clusters)/2))
     width, height = 14., 7.15 + 1.65*nrows
@@ -361,35 +398,7 @@ def comparison_overview(d, groups, metrics, outpath, model_names):
         ax.text((v if np.isfinite(v) else 0)+.018,i,note,va='center',fontsize=7)
     label(.45, 4.34, 'C  Classification fidelity', 10)
     label(.45, 6.80, 'D  Structural explanations (full-fit; MCS/SHAP show example matches; in/out prevalence)', 11)
-    if not clusters:
-        ax = fig.add_axes(rect(.45,7.15,13,1));ax.axis('off');ax.text(.5,.5,'No assigned groups',ha='center')
-    for i,c in enumerate(clusters):
-        row, block = divmod(i,2)
-        left, top = .45 + block*6.75, 7.15 + row*1.65
-        g = groups[groups.cluster==c]
-        n = int(g.in_n.iloc[0])
-        fig.text(left/width,1-top/height,f'C{c}  |  n={n:,}',color=col(c),fontweight='bold',fontsize=10,va='top')
-        for j,(method,title) in enumerate(methods):
-            ax = fig.add_axes(rect(left+j*2.15,top+.25,2.08,1.32));ax.axis('off');ax.set_xlim(0,1);ax.set_ylim(0,1)
-            r = g[g.method==method].iloc[0]
-            status = str(r.status)
-            sub = {'timeout': ' (timeout)', 'invalid_query': ' (invalid query)'}.get(status, '')
-            ax.text(.5,.98,title+sub,ha='center',va='top',fontsize=8.5,fontweight='medium')
-            if r.kind=='absence':
-                ax.text(.5,.57,'No ring scaffold',ha='center',va='center',fontsize=8)
-            elif r.query_smarts or (r.kind=='generic' and r.smiles):
-                try:
-                    example = method != 'scaffold_frequency' and bool(r.get('display_smiles', ''))
-                    depict_into_axes(ax,r.display_smiles if example else r.smiles,[.03,.97,.20,.84],width=700,font_points=8,
-                                     query_smarts=None if example or r.kind=='generic' else r.query_smarts,
-                                     generic=r.kind=='generic', example=example)
-                except (ValueError, RuntimeError):
-                    ax.text(.5,.55,'See query in CSV',ha='center',va='center',fontsize=8)
-            else:
-                ax.text(.5,.55,'No query',ha='center',va='center',fontsize=8)
-            ax.text(.5,.12,f'In {score_text(r.in_rate,".1%")} | out {score_text(r.out_rate,".1%")} | F1 {score_text(r.target_f1,".2f")}',
-                    ha='center',va='center',fontsize=7.6)
-            if r.kind=='generic':ax.text(.5,.03,'Generic topology',ha='center',va='center',fontsize=7)
+    draw_structural_patterns(fig, groups, 7.15)
     path = Path(outpath).with_suffix('.tiff')
     fig.savefig(path,dpi=350,format='tiff',pil_kwargs={'compression':'tiff_lzw'})
     plt.close(fig)
@@ -418,3 +427,30 @@ def cross_dataset_comparison(tables, outpath, model_names):
     fig.tight_layout(rect=(0,.03,1,1),h_pad=1.5,w_pad=1.5)
     fig.savefig(outpath,dpi=350,format='tiff',pil_kwargs={'compression':'tiff_lzw'})
     plt.close(fig)
+
+
+def paper_figures(d, groups, output):
+    """Standalone BBBP panels, from the very same map, queries and tree."""
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    def save(fig, number):
+        fig.savefig(output / f'Figure_{number}.tiff', dpi=350, format='tiff',
+                    pil_kwargs={'compression': 'tiff_lzw'})
+        plt.close(fig)
+    fig = plt.figure(figsize=(6.4, 5.5))
+    ax = fig.add_axes([.13, .22, .81, .72])
+    draw_umap(ax, d, max_labels=max(8, len(groups.cluster.unique())),
+              main=True, label_fontsize=9)
+    save(fig, 1)
+    fig = plt.figure(figsize=(14, .65 + 1.65 * max(1, math.ceil(groups.cluster.nunique()/2))))
+    fig.text(.032, .98, 'Full-fit structural patterns: within/outside prevalence and F1',
+             va='top', fontsize=12, fontweight='bold')
+    draw_structural_patterns(fig, groups, .65)
+    save(fig, 2)
+    fig = plt.figure(figsize=(12, 7))
+    ax = fig.add_axes([.035, .25, .93, .70])
+    used = draw_tree(ax, d, label_size=9, main=True)
+    if used:
+        fig.text(.035, .16, 'Tree scaffold queries', fontsize=10, fontweight='bold')
+        draw_extra_tree_patterns(fig, [.035, .025, .93, .13], d, used)
+    save(fig, 3)

@@ -1,0 +1,17 @@
+.venv/
+data/
+__pycache__/
+.ipynb_checkpoints/
+*.pyc
+# Keep four readable outputs in git; other generated files are local only.
+results/*/*
+!results/*/overview.tiff
+!results/*/metrics.csv
+!results/*/cluster_scaffold_summary.csv
+
+!results/*/sensitivity.csv
+!results/model_comparison.tiff
+.DS_Store
+
+!results/manuscript/Figure_*.tiff
+!results/manuscript/Table_*.csv
