@@ -17,6 +17,9 @@ def aggregate(results, datasets, model_names, timeout, threshold, plot):
         if not all((folder / f).is_file() for f in files):
             return None
         table = pd.read_csv(folder / files[0])
+        if ('sampling_seed' not in table or 'protocol' not in table or
+                not table.sampling_seed.eq(42).all() or not table.protocol.eq('review-1').all()):
+            return None
         if (len(table) != len(model_names) or set(table.model) != set(model_names)
                 or not table.mcs_search_scope.eq('all_group_members').all()
                 or not table.mcs_timeout_seconds.eq(timeout).all()
@@ -41,7 +44,10 @@ def aggregate(results, datasets, model_names, timeout, threshold, plot):
         if 'dataset' in frame:
             frame = frame[['dataset'] + [c for c in frame if c != 'dataset']]
         frame.to_csv(output / filename, index=False, na_rep='NA')
-    write(metrics[counts].drop_duplicates(), 'Table_1.csv')
+    included = metrics[counts].drop_duplicates().assign(disposition='Included')
+    excluded = pd.DataFrame([{'dataset':'PDBbind','disposition':'Excluded: no DBSCAN groups in exploratory map'},
+                             {'dataset':'QM7b','disposition':'Excluded: no explicit bonds in inspected source'}])
+    write(pd.concat([included,excluded],ignore_index=True), 'Table_1.csv')
     write(named(tables['bbbp'][scores]), 'Table_2.csv')
     write(named(metrics), 'Table_S1.csv')
     write(named(structural, 'method'), 'Table_S2.csv')
@@ -52,6 +58,7 @@ def aggregate(results, datasets, model_names, timeout, threshold, plot):
     full = structural[structural.method.eq('mcs_rules')]
     full = full.groupby('dataset').status.agg(full_search_count='size',
         full_timeout_count=lambda x: x.eq('timeout').sum(),
+        full_unresolved_count=lambda x: x.isin(['unresolved_empty','below_witness']).sum(),
         full_invalid_count=lambda x: x.eq('invalid_query').sum()).reset_index()
     write(mcs.merge(full, on='dataset', how='left'), 'Table_S4.csv')
     path = output / FIGURES[3]

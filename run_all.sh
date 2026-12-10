@@ -19,6 +19,7 @@ if [[ "${1:-}" == "--push" ]]; then
     git add -f -- results/*/overview.tiff results/*/metrics.csv \
         results/*/cluster_scaffold_summary.csv results/*/sensitivity.csv \
         results/manuscript/Figure_{1,2,3,4}.tiff results/manuscript/Table_{1,2,S1,S2,S3,S4}.csv
+    git add -f -- results/*/audit_members.csv.gz results/*/structure_audit.csv.gz results/bbbp/scaffold_stability.csv results/sider/tree_changes.csv
     git add -u -- results
     if ! git diff --cached --quiet; then
         git commit -m "Reproduce chemical-space results with 3600 s MCS budget"

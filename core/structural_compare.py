@@ -1,6 +1,7 @@
 """Compare structural explanations on the same fixed map and validation folds."""
 from collections import Counter
 import json
+import hashlib
 from time import monotonic
 import numpy as np
 import pandas as pd
@@ -28,6 +29,10 @@ def select_mcs(mols, indices):
                                timeout=MCS_TIMEOUT)
         smarts, n_atoms = result.smartsString or '', result.numAtoms
         status = 'timeout' if result.canceled else ('completed' if n_atoms else 'no_rule')
+    raw_smarts = smarts
+    raw_atoms = n_atoms
+    raw_bonds = members[0].GetNumBonds() if len(members) == 1 else result.numBonds
+    canceled = False if len(members) == 1 else result.canceled
     seconds = monotonic() - start
     # Check the returned SMARTS against the entire search group, including after timeout.
     query = Chem.MolFromSmarts(smarts) if smarts else None
@@ -38,10 +43,21 @@ def select_mcs(mols, indices):
         smarts, n_atoms = '', 0
         if status != 'timeout':
             status = 'invalid_query'
+    # A complete benzene ring is a feasible connected witness under these
+    # element/bond and complete-ring constraints. This is a lower bound only.
+    benzene = Chem.MolFromSmarts('c1ccccc1')
+    benzene_hits = sum(m.HasSubstructMatch(benzene) for m in members)
+    if status == 'no_rule':
+        status = 'unresolved_empty'
+    elif status == 'completed' and benzene_hits >= MCS_THRESHOLD * len(members) and raw_bonds < 6:
+        status = 'below_witness'
+    members_hash = hashlib.sha256('\n'.join(Chem.MolToSmiles(m) for m in members).encode()).hexdigest()
     return {'feature': 'MCS', 'kind': 'mcs', 'query_smarts': smarts,
             'smiles': '', 'status': status, 'search_n': len(members),
             'search_seconds': round(seconds, 3), 'search_support': support / len(members),
-            'n_atoms': n_atoms}
+            'n_atoms': n_atoms, 'raw_smarts': raw_smarts, 'raw_atoms': raw_atoms,
+            'raw_bonds': raw_bonds, 'raw_canceled': canceled, 'benzene_hits': benzene_hits,
+            'member_sha256': members_hash}
 
 
 def morgan_fragment(mol, center, radius):
@@ -106,9 +122,11 @@ def select_shap(mols, fp, labels, train):
                     queries.setdefault(key, query)
             counts.update(sorted(per_mol))
         if not counts:
+            selected[c] = {'bit': bit, 'feature': f'Bit {bit}', 'status': 'no_query',
+                           'kind': 'shap_fragment', 'query_smarts': ''}
             continue
         key = min(counts, key=lambda k: (-counts[k], k))
-        selected[c] = {'feature': f'Bit {bit}', 'kind': 'shap_fragment',
+        selected[c] = {'bit': bit, 'feature': f'Bit {bit}', 'kind': 'shap_fragment',
                        'query_smarts': queries[key], 'smiles': key,
                        'status': 'completed', 'search_n': len(sample),
                        'n_bit_environments': len(counts), 'shap_score': float(scores[bit]),
@@ -136,6 +154,9 @@ def binary_scores(truth, match):
     return {'in_count': a, 'in_n': n_in, 'in_rate': a/n_in if n_in else np.nan,
             'out_count': b, 'out_n': n_out, 'out_rate': b/n_out if n_out else np.nan,
             'difference': a/n_in-b/n_out if n_in and n_out else np.nan,
+            'all_positive_f1': 2*n_in/(2*n_in+n_out) if n_in else 0.,
+            'contrast': ('undefined' if not n_in or not n_out else 'not_enriched'
+                         if a*n_out <= b*n_in else 'exclusive_in_sample' if b == 0 else 'higher_inside'),
             'precision': a/(a+b) if a+b else 0.,
             'exclusive': bool(a > 0 and n_out > 0 and b == 0),
             'target_f1': 2*a/(n_in+a+b) if n_in+a+b else 0.}
@@ -200,6 +221,28 @@ def compare_structures(work):
     valid = len(classes) >= 2 and set(folds[ix]) == set(range(5))
     pred = {m: np.full(len(labels), -99, int) for m in (*METHODS, 'shap_rf')}
     binary = {m: {int(c): np.zeros(len(labels), bool) for c in classes} for m in METHODS}
+    audit = []
+    raw_bits = {int(c): np.zeros(len(labels), bool) for c in classes}
+    def audit_fit(rules, fold, train, test):
+        for c in classes:
+            c = int(c)
+            members = train[labels[train] == c]
+            mcs = rules['mcs_rules'].get(c)
+            if mcs:
+                audit.append(dict(fit=fold, cluster=c, method='mcs', **mcs,
+                    member_indices=' '.join(map(str, members)), threshold=MCS_THRESHOLD,
+                    timeout_s=MCS_TIMEOUT, rings_only=True, complete_rings=True))
+            rule = rules['shap_fragment_rules'].get(c, {})
+            bit = rule.get('bit')
+            raw = fp[test, bit].astype(bool) if bit is not None else np.zeros(len(test),bool)
+            query = match(rule)[test] if rule else np.zeros(len(test),bool)
+            if fold != 'full':
+                raw_bits[c][test] = raw
+            audit.append(dict(fit=fold, cluster=c, method='bit_vs_query', bit=bit,
+                query_smarts=rule.get('query_smarts',''), environment=rule.get('smiles',''),
+                bit_only=int((raw & ~query).sum()), query_only=int((query & ~raw).sum()),
+                **{'bit_'+k:v for k,v in binary_scores(labels[test]==c,raw).items()},
+                **{'query_'+k:v for k,v in binary_scores(labels[test]==c,query).items()}))
     cv_timeouts = Counter()
     cv_incomplete = Counter()
     cv_searches = Counter()
@@ -209,6 +252,7 @@ def compare_structures(work):
             tr, te = ix[folds[ix] != fold], ix[folds[ix] == fold]
             assert not set(assigned.fp_group.iloc[tr]) & set(assigned.fp_group.iloc[te])
             rules, forest = fit_rules(tr)
+            audit_fit(rules,fold,tr,te)
             pred['shap_rf'][te] = forest.predict(fp[te])
             for method, rr in rules.items():
                 mm = {c: match(r) for c, r in rr.items()}
@@ -219,15 +263,20 @@ def compare_structures(work):
                         binary[method][c][te] = mm[c][te]
                         status = rr[c].get('status')
                         cv_timeouts[method, c] += int(status == 'timeout')
-                        cv_incomplete[method, c] += int(status in ('timeout', 'invalid_query'))
+                        cv_incomplete[method, c] += int(status in ('timeout', 'invalid_query','unresolved_empty','below_witness'))
                         if method == 'mcs_rules':
                             cv_searches[method, c] += 1
                         cv_missing[method, c] += int(not mm[c][tr[labels[tr] == c]].any())
                     else:
                         cv_missing[method, c] += 1
+                        if method == 'mcs_rules':
+                            cv_incomplete[method, c] += 1
         old = pd.read_csv(work/'oof_predictions.csv').scaffold_frequency.to_numpy()
         assert np.array_equal(pred['scaffold_frequency'][ix], old[ix]), 'Scaffold rule predictions changed'
     full, forest = fit_rules(ix)
+    audit_fit(full,'full',ix,np.arange(len(labels)))
+    pd.DataFrame(audit).to_csv(work / 'structure_audit.csv.gz',index=False)
+    assigned[['analysis_index','parent_smiles','cluster','cv_fold']].to_csv(work/'audit_members.csv.gz',index=False)
     rows = []
     for method in METHODS:
         for c in classes:
@@ -250,6 +299,8 @@ def compare_structures(work):
                    'cv_search_folds': cv_searches[method, c] if valid and method == 'mcs_rules' else np.nan,
                    'cv_missing_rule_folds': cv_missing[method, c] if valid else np.nan}
             if valid:
+                if method == 'shap_fragment_rules':
+                    row.update({'cv_bit_'+k:v for k,v in binary_scores(labels[ix]==c,raw_bits[c][ix]).items()})
                 scores = binary_scores(labels[ix] == c, binary[method][c][ix])
                 # A timeout/invalid query makes this group's held-out MCS score provisional.
                 incomplete = cv_incomplete[method, c] > 0

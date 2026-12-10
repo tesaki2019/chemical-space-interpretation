@@ -17,7 +17,7 @@ from . import manuscript as ms
 BASE = Path(__file__).resolve().parents[1]
 DATASETS = [item[1] for item in ac.SPECS]
 PUBLIC_FILES = ('overview.tiff', 'metrics.csv',
-                'cluster_scaffold_summary.csv', 'sensitivity.csv')
+                'cluster_scaffold_summary.csv', 'sensitivity.csv', 'audit_members.csv.gz', 'structure_audit.csv.gz')
 ANALYSIS_PACKAGES = ('numpy', 'pandas', 'scipy', 'scikit-learn', 'rdkit',
                      'umap-learn', 'numba', 'matplotlib', 'pillow', 'joblib', 'shap')
 PRIMARY = 'scaffold_physchem_d4'
@@ -62,6 +62,8 @@ def publish(work, slug, stats):
     metrics['mcs_timeout_seconds'] = sc.MCS_TIMEOUT
     metrics['mcs_search_scope'] = 'all_group_members'
     metrics['mcs_threshold'] = sc.MCS_THRESHOLD
+    metrics['sampling_seed'] = sa.STUDY_CONFIG['sampling_seed']
+    metrics['protocol'] = 'review-1'
     for key in ('n_raw', 'n_valid', 'n_unique_parents', 'source_sha256'):
         metrics[key] = stats.get(key)
     metrics['n_clusters'] = stats['n_clusters']
@@ -76,11 +78,12 @@ def publish(work, slug, stats):
     if checks.exists():
         groups = groups.merge(pd.read_csv(checks), on='cluster', how='left', validate='many_to_one')
     sensitivity = combine_sensitivity(work)
+    sensitivity['reference_self_comparison'] = sensitivity.test.eq('DBSCAN eps') & sensitivity.value.eq(.25)
     cols = ['model','accuracy','balanced_accuracy','macro_f1','macro_binary_f1', 'n_leaves',
             'cv_status','cv_timeout_count','cv_search_count','cv_incomplete_count','cv_missing_rule_count',
             'provisional_accuracy','provisional_balanced_accuracy','provisional_macro_f1','provisional_macro_binary_f1',
             'mcs_timeout_seconds','mcs_search_scope','mcs_threshold','n_raw','n_valid','n_unique_parents',
-            'n_analyzed','n_clusters','n_unassigned','n_unembedded','source_sha256']
+            'sampling_seed','protocol','n_analyzed','n_clusters','n_unassigned','n_unembedded','source_sha256']
     metrics = metrics.reindex(columns=cols)
     metrics.to_csv(work / 'metrics.csv', index=False)
     groups.to_csv(work / 'cluster_scaffold_summary.csv', index=False)
@@ -91,6 +94,11 @@ def publish(work, slug, stats):
         pl.paper_figures(d, groups, work / 'manuscript')
     output = BASE / 'results' / slug
     output.mkdir(parents=True, exist_ok=True)
+    from .review import group_stability, tree_changes
+    if slug == 'bbbp':
+        group_stability(work).to_csv(output/'scaffold_stability.csv',index=False)
+    if slug == 'sider':
+        tree_changes(work).to_csv(output/'tree_changes.csv',index=False)
     for name in PUBLIC_FILES:
         shutil.copy2(work / name, output / name)
     if slug == 'bbbp':
@@ -100,7 +108,7 @@ def publish(work, slug, stats):
             shutil.copy2(work / 'manuscript' / name, paper / name)
     for obsolete in ('overview.png', 'overview.pdf'):
         (output / obsolete).unlink(missing_ok=True)
-    print(f'  Saved: results/{slug}/ ({len(PUBLIC_FILES)} files)')
+    print(f'  Saved: results/{slug}/')
     return {'summary': stats, 'metrics': metrics, 'groups': groups,
             'sensitivity': sensitivity, 'output': output}
 
@@ -153,7 +161,7 @@ def show_result(result):
         ('Unassigned structures', s['n_unassigned']), ('Unembedded structures', s['n_unembedded'])], columns=['Data and map', 'Count']).set_index('Data and map'))
     display(Markdown('**Structural patterns** — full-fit prevalence and held-out one-vs-rest F1.'))
     columns = ['cluster', 'in_n', 'method', 'feature', 'in_rate', 'out_rate', 'target_f1',
-               'cv_target_f1', 'status']
+               'cv_target_f1', 'contrast', 'status']
     table = groups[[c for c in columns if c in groups]].copy()
     table['method'] = table['method'].map(MODEL_NAMES)
     display(table.round(3))
@@ -163,6 +171,10 @@ def show_result(result):
         cols = ['cluster', 'search_n', 'search_support', 'search_seconds', 'status',
                 'cv_search_folds', 'cv_timeout_folds', 'cv_incomplete_folds', 'cv_provisional_target_f1']
         display(mcs[[c for c in cols if c in mcs]].round(3))
+    paired = groups[groups.method.eq('shap_fragment_rules')]
+    if 'cv_bit_target_f1' in paired:
+        display(Markdown('**Bit conversion** — pooled held-out one-versus-rest F1 for the selected bit and its mapped SMARTS.'))
+        display(paired[['cluster','cv_bit_target_f1','cv_target_f1']].round(3))
     if 'tree_oof_recall' in groups:
         display(Markdown('**Combined tree** — held-out recall for each group.'))
         display(groups[['cluster', 'in_n', 'tree_oof_recall']].drop_duplicates().round(3))

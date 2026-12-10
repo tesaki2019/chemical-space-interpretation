@@ -35,7 +35,7 @@ STUDY_CONFIG = {
     'fingerprint': {'method':'Morgan','radius':2,'bits':2048,'includeChirality':False},
     'umap': {'n_neighbors':25,'min_dist':0.0,'n_components':2,'metric':'jaccard','n_jobs':1},
     'primary_seed':42, 'replication_seeds':[0,1],
-    'sampling_seed':20261128, 'max_unique_parents':20000,
+    'sampling_seed':42, 'max_unique_parents':20000,
     'clustering':{'method':'DBSCAN','eps':0.25,'min_samples':15,'normalization':'center and divide both axes by common root-mean-axis-variance'},
     'tree':{'max_depth':4,'min_samples_leaf':10,'class_weight':None,'random_state':42},
     'scaffold_gate':{'min_training_origins':3,'min_training_matches':10,'min_training_nonmatches':10},
@@ -93,6 +93,8 @@ def prepare_dataset(entry, root=ROOT, max_parents=20000, force=False, out=None):
     prep=out/'preprocessing.json'
     if prep.exists() and not force:
         saved=json.loads(prep.read_text())
+        if saved.get('sampling_seed') != STUDY_CONFIG['sampling_seed']:
+            raise ValueError('Sampling seed changed; rebuild the dataset.')
         if saved['max_unique_parents']!=max_parents:raise ValueError('Cached cap differs; use --force or a different output root.')
         if saved['source_sha256']!=hashlib.sha256((root/entry['structure_path']).read_bytes()).hexdigest():
             raise ValueError('Source content changed; use --force to rebuild all dependent outputs.')

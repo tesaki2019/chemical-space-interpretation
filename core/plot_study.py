@@ -365,7 +365,7 @@ def comparison_overview(d, groups, metrics, outpath, model_names):
     """Single publication image: map, combined tree, all group patterns and CV scores."""
     clusters = sorted(groups.cluster.unique()) if len(groups) else []
     nrows = max(1, math.ceil(len(clusters)/2))
-    width, height = 14., 7.15 + 1.65*nrows
+    width, height = 14., 8.15 + 1.65*nrows
     fig = plt.figure(figsize=(width, height))
     def rect(x, top, w, h):
         return [x/width, 1-(top+h)/height, w/width, h/height]
@@ -381,7 +381,7 @@ def comparison_overview(d, groups, metrics, outpath, model_names):
     if used:
         label(4.95, 5.55, 'Tree scaffold queries', 9)
         draw_extra_tree_patterns(fig, rect(4.95, 5.73, 8.45, .82), d, used)
-    ax = fig.add_axes(rect(1.95, 4.68, 2.45, 1.65))
+    ax = fig.add_axes(rect(1.95, 5.18, 2.45, 1.65))
     order = ['mcs_rules','scaffold_frequency','shap_fragment_rules','physchem_d4',
              'scaffold_only_d4','scaffold_physchem_d4','shap_rf','majority_baseline']
     tab = metrics.set_index('model').reindex(order)
@@ -396,61 +396,19 @@ def comparison_overview(d, groups, metrics, outpath, model_names):
     for i,v in enumerate(values):
         note = 'NA (incomplete)' if tab.iloc[i].get('cv_status') == 'incomplete' else score_text(v)
         ax.text((v if np.isfinite(v) else 0)+.018,i,note,va='center',fontsize=7)
-    label(.45, 4.34, 'C  Classification fidelity', 10)
-    label(.45, 6.80, 'D  Structural explanations (full-fit; MCS/SHAP show example matches; in/out prevalence)', 11)
-    draw_structural_patterns(fig, groups, 7.15)
+    label(.45, 4.84, 'C  Classification fidelity', 10)
+    label(.45, 7.80, 'D  Structural explanations (full-fit; MCS/SHAP show example matches; in/out prevalence)', 11)
+    draw_structural_patterns(fig, groups, 8.15)
     path = Path(outpath).with_suffix('.tiff')
     fig.savefig(path,dpi=350,format='tiff',pil_kwargs={'compression':'tiff_lzw'})
     plt.close(fig)
 
 
 def cross_dataset_comparison(tables, outpath, model_names):
-    """Horizontal small multiples, with one common scale for all datasets."""
-    order = ['mcs_rules', 'scaffold_frequency', 'shap_fragment_rules', 'physchem_d4',
-             'scaffold_only_d4', 'scaffold_physchem_d4', 'shap_rf', 'majority_baseline']
-    colors = ['#8b9aab','#009e73','#cc79a7','#b2bac2','#d89000','#0072b2','#8868aa','#c7c7c7']
-    fig, axes = plt.subplots(math.ceil(len(tables)/3), 3, figsize=(13.5, 2.55*math.ceil(len(tables)/3)),
-                             squeeze=False, sharex=True)
-    for ax, (name, tab) in zip(axes.flat, tables.items()):
-        ordered = tab.set_index('model').reindex(order)
-        values = ordered.macro_f1.to_numpy(float)
-        y = np.arange(len(order)); ax.barh(y,np.nan_to_num(values),height=.65,color=colors)
-        ax.set_title(name.upper(),fontsize=10,fontweight='bold',loc='left')
-        ax.set_yticks(y,[model_names[m] for m in order],fontsize=7)
-        ax.invert_yaxis(); ax.set_xlim(0,1.15); ax.set_xticks([0,.5,1]); ax.tick_params(axis='x',labelbottom=True,labelsize=8)
-        ax.grid(axis='x',alpha=.2);ax.set_axisbelow(True)
-        for j,v in enumerate(values):
-            note = 'NA (incomplete)' if ordered.iloc[j].get('cv_status') == 'incomplete' else score_text(v)
-            ax.text((v if np.isfinite(v) else 0)+.02,j,note,va='center',fontsize=7)
-    for ax in list(axes.flat)[len(tables):]:ax.axis('off')
-    fig.supxlabel('Macro-F1 (five-fold grouped cross-validation; fixed map labels)',fontsize=10,y=.012)
-    fig.tight_layout(rect=(0,.03,1,1),h_pad=1.5,w_pad=1.5)
-    fig.savefig(outpath,dpi=350,format='tiff',pil_kwargs={'compression':'tiff_lzw'})
-    plt.close(fig)
+    from .paper_plot import cross_dataset_comparison as draw
+    return draw(tables, outpath, model_names)
 
 
 def paper_figures(d, groups, output):
-    """Standalone BBBP panels, from the very same map, queries and tree."""
-    output = Path(output)
-    output.mkdir(parents=True, exist_ok=True)
-    def save(fig, number):
-        fig.savefig(output / f'Figure_{number}.tiff', dpi=350, format='tiff',
-                    pil_kwargs={'compression': 'tiff_lzw'})
-        plt.close(fig)
-    fig = plt.figure(figsize=(6.4, 5.5))
-    ax = fig.add_axes([.13, .22, .81, .72])
-    draw_umap(ax, d, max_labels=max(8, len(groups.cluster.unique())),
-              main=True, label_fontsize=9)
-    save(fig, 1)
-    fig = plt.figure(figsize=(14, .65 + 1.65 * max(1, math.ceil(groups.cluster.nunique()/2))))
-    fig.text(.032, .98, 'Full-fit structural patterns: within/outside prevalence and F1',
-             va='top', fontsize=12, fontweight='bold')
-    draw_structural_patterns(fig, groups, .65)
-    save(fig, 2)
-    fig = plt.figure(figsize=(12, 7))
-    ax = fig.add_axes([.035, .25, .93, .70])
-    used = draw_tree(ax, d, label_size=9, main=True)
-    if used:
-        fig.text(.035, .16, 'Tree scaffold queries', fontsize=10, fontweight='bold')
-        draw_extra_tree_patterns(fig, [.035, .025, .93, .13], d, used)
-    save(fig, 3)
+    from .paper_plot import paper_figures as draw
+    return draw(d, groups, output)
