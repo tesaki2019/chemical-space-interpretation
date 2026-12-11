@@ -1,8 +1,8 @@
-test,value,n_clusters,n_noise,n_unembedded,ARI_all,ARI_nonnoise_both,primary_macro_f1,primary_accuracy,used_feature_jaccard
-UMAP seed,0.0,4,1,1.0,0.9905768132074763,0.9905571544539837,0.8207904600448458,0.9357366771159875,0.7
-UMAP seed,1.0,4,1,1.0,1.0,1.0,0.8593925053684316,0.9373040752351097,1.0
-DBSCAN eps,0.15,8,37,,0.5879218424701638,,,,
-DBSCAN eps,0.2,6,15,,0.7294837452363193,,,,
-DBSCAN eps,0.25,4,1,,1.0,,,,
-DBSCAN eps,0.3,4,1,,1.0,,,,
-DBSCAN eps,0.35,4,1,,1.0,,,,
+test,value,n_clusters,n_noise,n_unembedded,ARI_all,ARI_nonnoise_both,primary_macro_f1,primary_accuracy,used_feature_jaccard,reference_self_comparison
+UMAP seed,0.0,4,1,1.0,0.9905768132074763,0.9905571544539837,0.8207904600448458,0.9357366771159875,0.7,False
+UMAP seed,1.0,4,1,1.0,1.0,1.0,0.8593925053684316,0.9373040752351097,1.0,False
+DBSCAN eps,0.15,8,37,,0.5879218424701638,,,,,False
+DBSCAN eps,0.2,6,15,,0.7294837452363193,,,,,False
+DBSCAN eps,0.25,4,1,,1.0,,,,,True
+DBSCAN eps,0.3,4,1,,1.0,,,,,False
+DBSCAN eps,0.35,4,1,,1.0,,,,,False
