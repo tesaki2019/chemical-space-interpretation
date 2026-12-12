@@ -63,7 +63,7 @@ def publish(work, slug, stats):
     metrics['mcs_search_scope'] = 'all_group_members'
     metrics['mcs_threshold'] = sc.MCS_THRESHOLD
     metrics['sampling_seed'] = sa.STUDY_CONFIG['sampling_seed']
-    metrics['protocol'] = 'review-1'
+    metrics['protocol'] = 'review-3'
     for key in ('n_raw', 'n_valid', 'n_unique_parents', 'source_sha256'):
         metrics[key] = stats.get(key)
     metrics['n_clusters'] = stats['n_clusters']
@@ -80,7 +80,7 @@ def publish(work, slug, stats):
     sensitivity = combine_sensitivity(work)
     sensitivity['reference_self_comparison'] = sensitivity.test.eq('DBSCAN eps') & sensitivity.value.eq(.25)
     cols = ['model','accuracy','balanced_accuracy','macro_f1','macro_binary_f1', 'n_leaves',
-            'cv_status','cv_timeout_count','cv_search_count','cv_incomplete_count','cv_missing_rule_count',
+            'cv_status','cv_cross_fit_downgrades','cv_nonring_downgrades','cv_timeout_count','cv_search_count','cv_incomplete_count','cv_missing_rule_count',
             'provisional_accuracy','provisional_balanced_accuracy','provisional_macro_f1','provisional_macro_binary_f1',
             'mcs_timeout_seconds','mcs_search_scope','mcs_threshold','n_raw','n_valid','n_unique_parents',
             'sampling_seed','protocol','n_analyzed','n_clusters','n_unassigned','n_unembedded','source_sha256']

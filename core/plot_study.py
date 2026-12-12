@@ -342,10 +342,13 @@ def draw_structural_patterns(fig, groups, top_start):
             ax = fig.add_axes(rect(left+j*2.15,top+.25,2.08,1.32));ax.axis('off');ax.set_xlim(0,1);ax.set_ylim(0,1)
             r = g[g.method==method].iloc[0]
             status = str(r.status)
-            sub = {'timeout': ' (timeout)', 'invalid_query': ' (invalid query)'}.get(status, '')
+            sub = {'timeout': ' (timeout)', 'invalid_query': ' (invalid query)', 'unresolved_empty': ' (unresolved)',
+                   'below_witness': ' (below bound)', 'below_cross_fit_witness': ' (below bound)', 'below_nonring_bond': ' (below bound)'}.get(status, '')
             ax.text(.5,.98,title+sub,ha='center',va='top',fontsize=8.5,fontweight='medium')
             if r.kind=='absence':
                 ax.text(.5,.57,'No ring scaffold',ha='center',va='center',fontsize=8)
+            elif r.kind == 'mcs' and r.n_atoms == 1 and r.query_smarts:
+                ax.text(.5,.55,r.query_smarts,ha='center',va='center',fontsize=9)
             elif r.query_smarts or (r.kind=='generic' and r.smiles):
                 try:
                     example = method != 'scaffold_frequency' and bool(r.get('display_smiles', ''))

@@ -26,6 +26,8 @@ def pattern(ax, r, pl):
     kind = str(r.kind)
     if kind == 'absence':
         ax.text(.5,.62,'No ring scaffold',ha='center',va='center',fontsize=10)
+    elif kind == 'mcs' and r.n_atoms == 1 and r.query_smarts:
+        ax.text(.5,.68,r.query_smarts,ha='center',va='center',fontsize=11)
     elif r.query_smarts or (kind=='generic' and r.smiles):
         example = r.method != 'scaffold_frequency' and bool(r.get('display_smiles',''))
         pl.depict_into_axes(ax, r.display_smiles if example else r.smiles,
@@ -34,7 +36,7 @@ def pattern(ax, r, pl):
             generic=kind=='generic',example=example)
     else:
         ax.text(.5,.65,'No query',ha='center',va='center',fontsize=10)
-    status = {'timeout':' (timeout)', 'invalid_query':' (invalid)', 'unresolved_empty':' (unresolved)', 'below_witness':' (below bound)'}.get(str(r.status),'')
+    status = {'timeout':' (timeout)', 'invalid_query':' (invalid)', 'unresolved_empty':' (unresolved)', 'below_witness':' (below bound)', 'below_cross_fit_witness':' (below bound)', 'below_nonring_bond':' (below bound)'}.get(str(r.status),'')
     generic = ' · any atom/bond' if kind=='generic' else ''
     ax.text(.5,.25,f'In {pl.score_text(r.in_rate,".1%")} | Out {pl.score_text(r.out_rate,".1%")}',
             ha='center',va='center',fontsize=11)
@@ -66,22 +68,7 @@ def paper_figures(d, groups, output):
                      ha='center',va='top',fontsize=11,fontweight='bold',color=pl.col(c))
             ax=fig.add_axes(rect(h,x,top+.25,2.06,1.30));pattern(ax,r,pl)
         save(fig,output/'Figure_1.tiff')
-        # Fig. 2: one row per group; no repeated method headings.
-        h=.48+1.22*len(cl)
-        if h>234/25.4: raise ValueError('Too many BBBP groups for one comparison figure.')
-        fig=plt.figure(figsize=(WIDTH,h))
-        methods=[('mcs_rules','MCS'),('scaffold_frequency','Single-scaffold'),('shap_fragment_rules','SHAP fragment')]
-        for j,(_,label) in enumerate(methods):
-            fig.text((.80+j*1.99+.98)/WIDTH,.98,label,ha='center',va='top',fontsize=11,fontweight='bold')
-        for i,c in enumerate(cl):
-            top=.40+i*1.22
-            g=groups[groups.cluster==c]
-            fig.text(.02,1-(top+.40)/h,f'C{c}\nn={int(g.in_n.iloc[0]):,}',
-                     fontsize=10,va='center',color=pl.col(c),fontweight='bold')
-            for j,(method,_) in enumerate(methods):
-                ax=fig.add_axes(rect(h,.80+j*1.99,top,1.94,1.17))
-                pattern(ax,g[g.method==method].iloc[0],pl)
-        save(fig,output/'Figure_2.tiff')
+        structural_figure(groups,output)
         # Fig. 3: horizontal tree, compact wrapped nodes with 8.5 pt text.
         nodes=d['nodes']
         fig=plt.figure(figsize=(WIDTH,6.6))
@@ -159,3 +146,25 @@ def cross_dataset_comparison(tables,outpath,model_names):
         fig.subplots_adjust(left=.225,right=.975,bottom=.085,top=.815,wspace=.17)
         fig.text(.225,.018,'×  Not available (see search status and metrics tables).',fontsize=10)
         save(fig,outpath)
+
+def structural_figure(groups, output):
+    from . import plot_study as pl
+    groups = groups.fillna({'query_smarts':'','display_smiles':'','smiles':''})
+    cl = sorted(groups.cluster.unique())
+    with plt.rc_context(STYLE):
+        # Fig. 2: one row per group; no repeated method headings.
+        h=.48+1.22*len(cl)
+        if h>234/25.4: raise ValueError('Too many BBBP groups for one comparison figure.')
+        fig=plt.figure(figsize=(WIDTH,h))
+        methods=[('mcs_rules','MCS'),('scaffold_frequency','Single-scaffold'),('shap_fragment_rules','SHAP fragment')]
+        for j,(_,label) in enumerate(methods):
+            fig.text((.80+j*1.99+.98)/WIDTH,.98,label,ha='center',va='top',fontsize=11,fontweight='bold')
+        for i,c in enumerate(cl):
+            top=.40+i*1.22
+            g=groups[groups.cluster==c]
+            fig.text(.02,1-(top+.40)/h,f'C{c}\nn={int(g.in_n.iloc[0]):,}',
+                     fontsize=10,va='center',color=pl.col(c),fontweight='bold')
+            for j,(method,_) in enumerate(methods):
+                ax=fig.add_axes(rect(h,.80+j*1.99,top,1.94,1.17))
+                pattern(ax,g[g.method==method].iloc[0],pl)
+        save(fig,output/'Figure_2.tiff')

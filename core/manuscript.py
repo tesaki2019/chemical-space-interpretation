@@ -18,7 +18,7 @@ def aggregate(results, datasets, model_names, timeout, threshold, plot):
             return None
         table = pd.read_csv(folder / files[0])
         if ('sampling_seed' not in table or 'protocol' not in table or
-                not table.sampling_seed.eq(42).all() or not table.protocol.eq('review-1').all()):
+                not table.sampling_seed.eq(42).all() or not table.protocol.eq('review-3').all()):
             return None
         if (len(table) != len(model_names) or set(table.model) != set(model_names)
                 or not table.mcs_search_scope.eq('all_group_members').all()
@@ -54,11 +54,16 @@ def aggregate(results, datasets, model_names, timeout, threshold, plot):
     write(pd.concat(sensitivity, ignore_index=True), 'Table_S3.csv')
     mcs = metrics.loc[metrics.model.eq('mcs_rules'), ['dataset', 'mcs_timeout_seconds',
         'mcs_threshold', 'cv_status', 'cv_search_count', 'cv_timeout_count',
-        'cv_incomplete_count', 'cv_missing_rule_count', 'provisional_macro_f1']].copy()
+        'cv_incomplete_count', 'cv_cross_fit_downgrades', 'cv_nonring_downgrades', 'cv_missing_rule_count', 'provisional_macro_f1']].copy()
     full = structural[structural.method.eq('mcs_rules')]
     full = full.groupby('dataset').status.agg(full_search_count='size',
         full_timeout_count=lambda x: x.eq('timeout').sum(),
-        full_unresolved_count=lambda x: x.isin(['unresolved_empty','below_witness']).sum(),
+        full_unresolved_count=lambda x: x.isin(['unresolved_empty','below_witness','below_cross_fit_witness','below_nonring_bond']).sum(),
+        full_empty_count=lambda x: x.eq('unresolved_empty').sum(),
+        full_benzene_downgrades=lambda x: x.eq('below_witness').sum(),
+        full_cross_fit_downgrades=lambda x: x.eq('below_cross_fit_witness').sum(),
+        full_nonring_downgrades=lambda x: x.eq('below_nonring_bond').sum(),
+        full_passed_count=lambda x: x.isin(['completed','single_member']).sum(),
         full_invalid_count=lambda x: x.eq('invalid_query').sum()).reset_index()
     write(mcs.merge(full, on='dataset', how='left'), 'Table_S4.csv')
     path = output / FIGURES[3]

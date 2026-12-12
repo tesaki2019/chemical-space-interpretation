@@ -9,6 +9,7 @@ from rdkit import Chem
 from rdkit.Chem import rdFMCS, rdFingerprintGenerator, rdSubstructLibrary
 from sklearn.ensemble import RandomForestClassifier
 from . import study_analysis as sa
+from .candidate_audit import cross_fit_audit, audit_tables
 
 MCS_TIMEOUT = 3600  # seconds per group and fit; use all group members
 MCS_THRESHOLD = 0.5
@@ -25,7 +26,7 @@ def select_mcs(mols, indices):
         n_atoms, status = members[0].GetNumAtoms(), 'single_member'
     else:
         result = rdFMCS.FindMCS(members, threshold=MCS_THRESHOLD,
-                               ringMatchesRingOnly=True, completeRingsOnly=True,
+                               maximizeBonds=True, ringMatchesRingOnly=True, completeRingsOnly=True,
                                timeout=MCS_TIMEOUT)
         smarts, n_atoms = result.smartsString or '', result.numAtoms
         status = 'timeout' if result.canceled else ('completed' if n_atoms else 'no_rule')
@@ -275,7 +276,8 @@ def compare_structures(work):
         assert np.array_equal(pred['scaffold_frequency'][ix], old[ix]), 'Scaffold rule predictions changed'
     full, forest = fit_rules(ix)
     audit_fit(full,'full',ix,np.arange(len(labels)))
-    pd.DataFrame(audit).to_csv(work / 'structure_audit.csv.gz',index=False)
+    audit = cross_fit_audit(pd.DataFrame(audit), assigned) if audit else pd.DataFrame(columns=['method','fit','cluster','status'])
+    audit.to_csv(work / 'structure_audit.csv.gz',index=False)
     assigned[['analysis_index','parent_smiles','cluster','cv_fold']].to_csv(work/'audit_members.csv.gz',index=False)
     rows = []
     for method in METHODS:
@@ -332,4 +334,4 @@ def compare_structures(work):
             else:
                 row['macro_binary_f1'] = binary_f1
         new_metrics.append(row)
-    return groups, pd.DataFrame(new_metrics)
+    return audit_tables(audit, groups, pd.DataFrame(new_metrics))

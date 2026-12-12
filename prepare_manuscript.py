@@ -24,7 +24,7 @@ def check():
             if len(rows)!=8 or {r['model'] for r in rows}!=MODELS: raise ValueError('unexpected model rows')
             if any(float(r['mcs_timeout_seconds'])!=3600 or float(r['mcs_threshold'])!=.5 or
                    r['mcs_search_scope']!='all_group_members' for r in rows):raise ValueError('not the 3600-second run')
-            if any(r.get('protocol')!='review-1' or r.get('sampling_seed')!='42' for r in rows):
+            if any(r.get('protocol')!='review-3' or r.get('sampling_seed')!='42' for r in rows):
                 raise ValueError('different sampling seed or audit protocol')
             mcs=next(r for r in rows if r['model']=='mcs_rules')
             timeout=int(float(mcs['cv_timeout_count'] or 0));total_timeout+=timeout
