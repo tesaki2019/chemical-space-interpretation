@@ -2,6 +2,22 @@
 from pathlib import Path
 import pandas as pd
 
+RULE_NAMES = {
+    'scaffold_frequency': 'Single-scaffold rules',
+    'mcs_rules': 'MCS rules',
+    'shap_fragment_rules': 'SHAP fragment rules',
+}
+TREE = 'scaffold_physchem_d4'
+MODEL_NAMES = {**RULE_NAMES, TREE: 'Combined tree'}
+
+
+def rule_scores(frame):
+    """Two held-out F1 measures for each structural method, with MCS status."""
+    columns = ['model', 'macro_binary_f1', 'macro_f1', 'cv_status',
+               'provisional_macro_binary_f1', 'provisional_macro_f1']
+    return frame.set_index('model').loc[list(RULE_NAMES)].reset_index()[columns]
+
+
 FIGURES = tuple(f'Figure_{i}.tiff' for i in range(1, 5))
 TABLES = ('Table_1.csv', 'Table_2.csv', 'Table_S1.csv', 'Table_S2.csv',
           'Table_S3.csv', 'Table_S4.csv')
@@ -34,8 +50,6 @@ def aggregate(results, datasets, model_names, timeout, threshold, plot):
     structural = pd.concat(groups, ignore_index=True)
     counts = ['dataset', 'n_raw', 'n_valid', 'n_unique_parents', 'n_analyzed',
               'n_clusters', 'n_unassigned', 'n_unembedded']
-    scores = ['model', 'accuracy', 'balanced_accuracy', 'macro_f1', 'macro_binary_f1',
-              'cv_status', 'provisional_macro_f1']
     def named(frame, column='model'):
         frame = frame.copy()
         frame[column] = frame[column].map(model_names).fillna(frame[column])
@@ -48,8 +62,9 @@ def aggregate(results, datasets, model_names, timeout, threshold, plot):
     excluded = pd.DataFrame([{'dataset':'PDBbind','disposition':'Excluded: no DBSCAN groups in exploratory map'},
                              {'dataset':'QM7b','disposition':'Excluded: no explicit bonds in inspected source'}])
     write(pd.concat([included,excluded],ignore_index=True), 'Table_1.csv')
-    write(named(tables['bbbp'][scores]), 'Table_2.csv')
-    write(named(metrics), 'Table_S1.csv')
+    write(named(rule_scores(tables['bbbp'])), 'Table_2.csv')
+    rule_tables = [rule_scores(table).assign(dataset=slug) for slug, table in tables.items()]
+    write(named(pd.concat(rule_tables, ignore_index=True)), 'Table_S1.csv')
     write(named(structural, 'method'), 'Table_S2.csv')
     write(pd.concat(sensitivity, ignore_index=True), 'Table_S3.csv')
     mcs = metrics.loc[metrics.model.eq('mcs_rules'), ['dataset', 'mcs_timeout_seconds',

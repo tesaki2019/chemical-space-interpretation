@@ -20,13 +20,8 @@ PUBLIC_FILES = ('overview.tiff', 'metrics.csv',
                 'cluster_scaffold_summary.csv', 'sensitivity.csv', 'audit_members.csv.gz', 'structure_audit.csv.gz')
 ANALYSIS_PACKAGES = ('numpy', 'pandas', 'scipy', 'scikit-learn', 'rdkit',
                      'umap-learn', 'numba', 'matplotlib', 'pillow', 'joblib', 'shap')
-PRIMARY = 'scaffold_physchem_d4'
-MODEL_NAMES = {'physchem_d4': 'Property-only tree', 'scaffold_only_d4': 'Scaffold-only tree',
-               PRIMARY: 'Combined tree', 'scaffold_frequency': 'Single-scaffold rules',
-               'majority_baseline': 'Majority baseline', 'mcs_rules': 'MCS rules',
-               'shap_fragment_rules': 'SHAP fragment rules', 'shap_rf': 'Random forest (SHAP)'}
-
-
+PRIMARY = ms.TREE
+MODEL_NAMES = ms.MODEL_NAMES
 
 
 def analysis_versions():
@@ -51,13 +46,12 @@ def combine_sensitivity(work):
 
 
 def publish(work, slug, stats):
-    """Export four final files; no raw data or intermediate files in the repository."""
+    """Publish the dataset results used in the article and supplement."""
     metrics = pd.read_csv(work / 'model_metrics.csv')
     groups, extra = sc.compare_structures(work)
-    # The new scaffold-rule evaluation must agree with the original five-fold model.
-    metrics = metrics.merge(extra.drop(columns=['accuracy', 'balanced_accuracy', 'macro_f1']),
-                            on='model', how='left')
-    metrics = pd.concat([metrics, extra[extra.model != 'scaffold_frequency']], ignore_index=True)
+    tree = metrics.loc[metrics.model.eq(PRIMARY)]
+    metrics = pd.concat([extra.set_index('model').loc[list(ms.RULE_NAMES)].reset_index(), tree],
+                        ignore_index=True)
     metrics['cv_status'] = metrics['cv_status'].fillna(metrics.macro_f1.notna().map({True: 'completed', False: 'not_applicable'}))
     metrics['mcs_timeout_seconds'] = sc.MCS_TIMEOUT
     metrics['mcs_search_scope'] = 'all_group_members'
@@ -94,11 +88,11 @@ def publish(work, slug, stats):
         pl.paper_figures(d, groups, work / 'manuscript')
     output = BASE / 'results' / slug
     output.mkdir(parents=True, exist_ok=True)
-    from .review import group_stability, tree_changes
+    from .review import group_stability, combined_tree_paths
     if slug == 'bbbp':
         group_stability(work).to_csv(output/'scaffold_stability.csv',index=False)
     if slug == 'sider':
-        tree_changes(work).to_csv(output/'tree_changes.csv',index=False)
+        combined_tree_paths(work).to_csv(output/'combined_tree_paths.csv',index=False)
     for name in PUBLIC_FILES:
         shutil.copy2(work / name, output / name)
     if slug == 'bbbp':
@@ -114,7 +108,7 @@ def publish(work, slug, stats):
 
 
 def run_dataset(slug):
-    """Recompute one dataset; only the four final files are published."""
+    """Recompute one dataset from the downloaded structures."""
     slug = slug.lower().strip()
     spec = next((s for s in ac.SPECS if s[1] == slug), None)
     if spec is None:
@@ -175,12 +169,9 @@ def show_result(result):
     if 'cv_bit_target_f1' in paired:
         display(Markdown('**Bit conversion** — pooled held-out one-versus-rest F1 for the selected bit and its mapped SMARTS.'))
         display(paired[['cluster','cv_bit_target_f1','cv_target_f1']].round(3))
-    if 'tree_oof_recall' in groups:
-        display(Markdown('**Combined tree** — held-out recall for each group.'))
-        display(groups[['cluster', 'in_n', 'tree_oof_recall']].drop_duplicates().round(3))
-    display(Markdown('**Explanation fidelity** — five-fold grouped cross-validation; fixed-map labels, not endpoint predictions. Macro binary F1 averages independent structural matches before resolving rule conflicts.'))
-    table = metrics[['model', 'accuracy', 'balanced_accuracy', 'macro_f1', 'macro_binary_f1', 'cv_status']].copy()
-    table['model'] = table['model'].map(MODEL_NAMES).fillna(table['model'])
+    display(Markdown('**Three structural rules** — mean group-wise binary F1 before resolving matches, and multiclass macro-F1 after assigning one map group per molecule.'))
+    table = ms.rule_scores(metrics)[['model', 'macro_binary_f1', 'macro_f1', 'cv_status']].copy()
+    table['model'] = table.model.map(ms.RULE_NAMES)
     display(table.set_index('model').round(4))
     incomplete = metrics[(metrics.model == 'mcs_rules') & (metrics.cv_status == 'incomplete')]
     if len(incomplete):
@@ -188,10 +179,14 @@ def show_result(result):
         display(incomplete[['cv_search_count', 'cv_timeout_count', 'cv_incomplete_count',
                             'provisional_accuracy', 'provisional_balanced_accuracy', 'provisional_macro_f1',
                             'provisional_macro_binary_f1']].round(4))
+    tree_score = metrics.loc[metrics.model.eq(PRIMARY), 'macro_f1'].iloc[0]
+    display(Markdown(f'**Complementary combined tree** — held-out multiclass macro-F1 {pl.score_text(tree_score)}. The branches describe combinations of scaffold and property conditions.'))
+    if 'tree_oof_recall' in groups:
+        display(groups[['cluster', 'in_n', 'tree_oof_recall']].drop_duplicates().round(3))
     display(Markdown('**Sensitivity** — agreement with the primary partition (ARI) and tree fidelity.'))
     cols = ['test', 'value', 'n_clusters', 'n_noise', 'ARI_all', 'primary_macro_f1', 'used_feature_jaccard']
     display(sensitivity[[c for c in cols if c in sensitivity]].round(4))
-    display(Markdown('**Overview** — map, tree, horizontal model comparison and structural queries.'))
+    display(Markdown('**Overview** — map, tree, three-rule comparison and structural queries.'))
     # Browsers cannot reliably display TIFF; create an in-memory preview only.
     from PIL import Image as PILImage
     from io import BytesIO
@@ -211,7 +206,7 @@ def show_comparison():
                         sc.MCS_TIMEOUT, sc.MCS_THRESHOLD, pl.cross_dataset_comparison)
     if path is None:
         return
-    display(Markdown('**Cross-dataset comparison** — Macro-F1 across all 15 collections.'))
+    display(Markdown('**Cross-dataset comparison** — two F1 measures for the three structural methods across 15 collections.'))
     with PILImage.open(path) as im:
         im.thumbnail((1500,1800)); preview = BytesIO(); im.convert('RGB').save(preview,format='PNG')
     display(Image(data=preview.getvalue(),width=1000))

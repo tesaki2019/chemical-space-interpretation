@@ -88,7 +88,7 @@ def select_shap(mols, fp, labels, train):
                                     min_samples_leaf=5, random_state=42, n_jobs=1)
     forest.fit(fp[train], labels[train])
     if len(forest.classes_) < 2:
-        return forest, {}
+        return {}
     support = fp[train].sum(axis=0)
     eligible = (support >= 10) & (support <= len(train) - 10)
     rng = np.random.default_rng(42)
@@ -132,7 +132,7 @@ def select_shap(mols, fp, labels, train):
                        'status': 'completed', 'search_n': len(sample),
                        'n_bit_environments': len(counts), 'shap_score': float(scores[bit]),
                        'n_atoms': Chem.MolFromSmarts(queries[key]).GetNumAtoms()}
-    return forest, selected
+    return selected
 
 
 def example_fragment(mol, smarts):
@@ -206,7 +206,7 @@ def compare_structures(work):
 
     def fit_rules(train):
         if not len(train):
-            return {method: {} for method in METHODS}, None
+            return {method: {} for method in METHODS}
         cols = sa.eligible_columns(train, 'scaffold_only', xs, origins)
         _, sr = sa.frequency_predict(X[train], labels[train], X[train], cols)
         scaffold = {r['cluster']: {**catalog[r['column']-len(sa.PHYS)], 'column': r['column'],
@@ -216,11 +216,11 @@ def compare_structures(work):
             members = train[labels[train] == c]
             r = select_mcs(mols, members)
             mcs[int(c)] = r
-        forest, shap_rules = select_shap(mols, fp, labels, train)
-        return dict(zip(METHODS, (mcs, scaffold, shap_rules))), forest
+        shap_rules = select_shap(mols, fp, labels, train)
+        return dict(zip(METHODS, (mcs, scaffold, shap_rules)))
 
     valid = len(classes) >= 2 and set(folds[ix]) == set(range(5))
-    pred = {m: np.full(len(labels), -99, int) for m in (*METHODS, 'shap_rf')}
+    pred = {m: np.full(len(labels), -99, int) for m in METHODS}
     binary = {m: {int(c): np.zeros(len(labels), bool) for c in classes} for m in METHODS}
     audit = []
     raw_bits = {int(c): np.zeros(len(labels), bool) for c in classes}
@@ -252,9 +252,8 @@ def compare_structures(work):
         for fold in range(5):
             tr, te = ix[folds[ix] != fold], ix[folds[ix] == fold]
             assert not set(assigned.fp_group.iloc[tr]) & set(assigned.fp_group.iloc[te])
-            rules, forest = fit_rules(tr)
+            rules = fit_rules(tr)
             audit_fit(rules,fold,tr,te)
-            pred['shap_rf'][te] = forest.predict(fp[te])
             for method, rr in rules.items():
                 mm = {c: match(r) for c, r in rr.items()}
                 pred[method][te] = resolve_rules(labels, tr, te, rr, mm)
@@ -274,7 +273,7 @@ def compare_structures(work):
                             cv_incomplete[method, c] += 1
         old = pd.read_csv(work/'oof_predictions.csv').scaffold_frequency.to_numpy()
         assert np.array_equal(pred['scaffold_frequency'][ix], old[ix]), 'Scaffold rule predictions changed'
-    full, forest = fit_rules(ix)
+    full = fit_rules(ix)
     audit_fit(full,'full',ix,np.arange(len(labels)))
     audit = cross_fit_audit(pd.DataFrame(audit), assigned) if audit else pd.DataFrame(columns=['method','fit','cluster','status'])
     audit.to_csv(work / 'structure_audit.csv.gz',index=False)
@@ -311,13 +310,13 @@ def compare_structures(work):
             rows.append(row)
     groups = pd.DataFrame(rows, columns=None if rows else ['cluster','method','feature','kind','smiles','query_smarts','status','in_count','in_n','in_rate','out_count','out_n','out_rate','difference','precision','target_f1','cv_timeout_folds','cv_missing_rule_folds','cv_incomplete_folds','cv_search_folds'])
     new_metrics = []
-    for method in (*METHODS, 'shap_rf'):
+    for method in METHODS:
         scores = sa.metrics(labels[ix], pred[method][ix]) if valid else dict(accuracy=np.nan, balanced_accuracy=np.nan, macro_f1=np.nan)
         row = {'model': method, **scores, 'macro_binary_f1': np.nan,
                'cv_timeout_count': np.nan, 'cv_missing_rule_count': np.nan,
                'cv_incomplete_count': np.nan, 'cv_search_count': np.nan,
                'cv_status': 'completed' if valid else 'not_applicable'}
-        if valid and method in METHODS:
+        if valid:
             tab = groups[groups.method == method]
             row['cv_timeout_count'] = tab.cv_timeout_folds.sum()
             row['cv_incomplete_count'] = tab.cv_incomplete_folds.sum()

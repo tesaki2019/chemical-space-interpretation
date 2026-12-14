@@ -7,8 +7,8 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parent
 DATASETS='bbbp bace clintox sider tox21 toxcast esol freesolv lipophilicity hiv muv pcba qm7 qm8 qm9'.split()
-MODELS={'mcs_rules','scaffold_frequency','shap_fragment_rules','physchem_d4',
-        'scaffold_only_d4','scaffold_physchem_d4','shap_rf','majority_baseline'}
+from core.manuscript import MODEL_NAMES, RULE_NAMES
+
 DATA_FILES=('overview.tiff','metrics.csv','cluster_scaffold_summary.csv','sensitivity.csv','audit_members.csv.gz','structure_audit.csv.gz')
 PAPER_FILES=tuple(f'Figure_{i}.tiff' for i in range(1,5))+tuple(f'Table_{i}.csv' for i in ('1','2','S1','S2','S3','S4'))
 
@@ -21,7 +21,7 @@ def check():
             print(f'{slug:15} MISSING: {", ".join(missing)}');completed=False;continue
         try:
             rows=list(csv.DictReader((folder/'metrics.csv').open()))
-            if len(rows)!=8 or {r['model'] for r in rows}!=MODELS: raise ValueError('unexpected model rows')
+            if len(rows)!=len(MODEL_NAMES) or {r['model'] for r in rows}!=set(MODEL_NAMES): raise ValueError('unexpected model rows')
             if any(float(r['mcs_timeout_seconds'])!=3600 or float(r['mcs_threshold'])!=.5 or
                    r['mcs_search_scope']!='all_group_members' for r in rows):raise ValueError('not the 3600-second run')
             if any(r.get('protocol')!='review-3' or r.get('sampling_seed')!='42' for r in rows):
@@ -35,6 +35,15 @@ def check():
         except (ValueError,KeyError,StopIteration) as e:
             completed=False;print(f'{slug:15} INVALID: {e}')
     paper_missing=[f for f in PAPER_FILES if not (ROOT/'results/manuscript'/f).is_file() or not (ROOT/'results/manuscript'/f).stat().st_size]
+    for name, expected in [('Table_2.csv', ['bbbp']), ('Table_S1.csv', DATASETS)]:
+        path = ROOT/'results'/'manuscript'/name
+        if name in paper_missing:
+            continue
+        with path.open() as f:
+            rows = list(csv.DictReader(f))
+        counts = [(r.get('dataset','bbbp'), r['model']) for r in rows]
+        if sorted(counts) != sorted((slug, label) for slug in expected for label in RULE_NAMES.values()):
+            paper_missing.append(name + ' (unexpected methods or collections)')
     print(f'All 15 dataset outputs: {"OK" if completed else "NOT VERIFIED"}')
     print(f'Manuscript outputs: {"OK" if not paper_missing else "MISSING: "+", ".join(paper_missing)}')
     print(f'CV MCS timeouts across readable results: {total_timeout}')
@@ -95,7 +104,7 @@ def render():
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--render',action='store_true',help='Rebuild BBBP map/tree and render the four paper figures.')
+    parser.add_argument('--render',action='store_true',help='Rebuild BBBP map/tree and render the BBBP figures and supplementary comparison.')
     args=parser.parse_args()
     ok,paper=check()
     if not ok:raise SystemExit(1)

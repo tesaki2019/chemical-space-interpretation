@@ -384,22 +384,8 @@ def comparison_overview(d, groups, metrics, outpath, model_names):
     if used:
         label(4.95, 5.55, 'Tree scaffold queries', 9)
         draw_extra_tree_patterns(fig, rect(4.95, 5.73, 8.45, .82), d, used)
-    ax = fig.add_axes(rect(1.95, 5.18, 2.45, 1.65))
-    order = ['mcs_rules','scaffold_frequency','shap_fragment_rules','physchem_d4',
-             'scaffold_only_d4','scaffold_physchem_d4','shap_rf','majority_baseline']
-    tab = metrics.set_index('model').reindex(order)
-    values = tab.macro_f1.to_numpy(float)
-    colors = ['#8b9aab','#009e73','#cc79a7','#b2bac2','#d89000','#0072b2','#8868aa','#c7c7c7']
-    y = np.arange(len(order))
-    ax.barh(y, np.nan_to_num(values), color=colors, height=.68)
-    ax.set_yticks(y, [model_names[m] for m in order], fontsize=7)
-    ax.invert_yaxis(); ax.set_xlim(0,1.13); ax.set_xticks([0,.5,1]); ax.tick_params(axis='x',labelsize=7)
-    ax.set_xlabel('Macro-F1 (grouped CV)',fontsize=8)
-    ax.grid(axis='x',alpha=.2); ax.set_axisbelow(True)
-    for i,v in enumerate(values):
-        note = 'NA (incomplete)' if tab.iloc[i].get('cv_status') == 'incomplete' else score_text(v)
-        ax.text((v if np.isfinite(v) else 0)+.018,i,note,va='center',fontsize=7)
-    label(.45, 4.84, 'C  Classification fidelity', 10)
+    from .paper_plot import draw_rule_scores, overview_rule_scores
+    draw_rule_scores(overview_rule_scores(fig), metrics, model_names)
     label(.45, 7.80, 'D  Structural explanations (full-fit; MCS/SHAP show example matches; in/out prevalence)', 11)
     draw_structural_patterns(fig, groups, 8.15)
     path = Path(outpath).with_suffix('.tiff')

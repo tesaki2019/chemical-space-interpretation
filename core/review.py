@@ -66,7 +66,7 @@ def group_stability(work):
     return pd.DataFrame(rows)
 
 
-def tree_changes(work):
+def combined_tree_paths(work):
     a, X, xs, _, origins = inputs(work)
     oof = pd.read_csv(work/'oof_predictions.csv')
     names = json.loads((work/'feature_names.json').read_text())
@@ -89,7 +89,9 @@ def tree_changes(work):
                 c = cols[tree.tree_.feature[node]]
                 t = tree.tree_.threshold[node]
                 conditions.append(f'{names[c]} {"<=" if X[idx,c]<=t else ">"} {t:.8g}')
-            rows.append(dict(fold=fold, actual=y[idx], scaffold_tree=int(oof.scaffold_only_d4.iloc[idx]),
+            rows.append(dict(fold=fold, actual=y[idx],
                              combined_tree=int(pred[i]), combined_path=' AND '.join(conditions)))
-    columns = ['fold','actual','scaffold_tree','combined_tree','combined_path']
-    return pd.DataFrame(rows,columns=columns).value_counts(columns).rename('n').reset_index()
+    columns = ['fold','actual','combined_tree','combined_path']
+    paths = pd.DataFrame(rows, columns=columns)
+    counts = paths.groupby(columns, sort=True).size().rename('n').reset_index()
+    return counts.sort_values('n', ascending=False, kind='stable')

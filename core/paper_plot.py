@@ -119,33 +119,73 @@ def paper_figures(d, groups, output):
                 else:ax.text(.5,.45,'No ring scaffold',ha='center',fontsize=8)
         save(fig,output/'Figure_3.tiff')
 
-def cross_dataset_comparison(tables,outpath,model_names):
-    """Eight methods, two aligned panels, full page; NA is not a zero bar."""
-    order=['mcs_rules','scaffold_frequency','shap_fragment_rules','majority_baseline',
-           'physchem_d4','scaffold_only_d4','scaffold_physchem_d4','shap_rf']
-    colors=['#8b9aab','#009e73','#cc79a7','#c7c7c7','#b2bac2','#d89000','#0072b2','#8868aa']
-    labels=['MCS rules','Single-scaffold','SHAP fragment','Majority baseline',
-            'Property-only tree','Scaffold-only tree','Combined tree','Random forest']
-    names=list(tables);y=np.arange(len(names))
+def overview_rule_scores(fig, top=4.74):
+    """Add the heading and axes for panel C. Distances are in inches."""
+    width, height = fig.get_size_inches()
+    fig.text(.45 / width, 1 - (top + .10) / height, 'C  Structural rule comparison',
+             va='top', fontsize=10, fontweight='bold')
+    return fig.add_axes([1.85 / width, 1 - (top + 2.02) / height,
+                         2.4 / width, 1.45 / height])
+
+
+RULE_COLORS = {'scaffold_frequency': '#00835f', 'mcs_rules': '#607489',
+               'shap_fragment_rules': '#a64883'}
+
+
+def draw_rule_scores(ax, metrics, model_names):
+    from .manuscript import rule_scores
+    table = rule_scores(metrics)
+    for i, row in enumerate(table.itertuples()):
+        score = row.macro_f1
+        if np.isfinite(score):
+            ax.barh(i, score, color=RULE_COLORS[row.model], height=.58)
+            ax.text(score + .02, i, f'{score:.3f}', va='center', fontsize=8)
+        else:
+            ax.text(.02, i, f'NA ({row.cv_status.replace("_", " ")})', va='center', fontsize=8)
+    ax.set_yticks(range(len(table)), [model_names[k] for k in table.model], fontsize=8)
+    ax.set_ylim(len(table) - .5, -.5)
+    ax.set_xlim(0, 1.2)
+    ax.set_xticks([0, .5, 1])
+    ax.tick_params(axis='x', labelsize=8)
+    ax.set_xlabel('Held-out multiclass macro-F1', fontsize=8)
+    ax.spines[['top', 'right']].set_visible(False)
+    ax.grid(axis='x', alpha=.2)
+    ax.set_axisbelow(True)
+
+
+def cross_dataset_comparison(tables, outpath, model_names):
+    """Compare structural rules before and after assigning one label per molecule."""
+    from .manuscript import RULE_NAMES
+    names = list(tables)
+    dataset_names = {'esol': 'ESOL', 'freesolv': 'FreeSolv', 'lipophilicity': 'Lipophilicity',
+                     'clintox': 'ClinTox', 'tox21': 'Tox21', 'toxcast': 'ToxCast'}
+    y = np.arange(len(names))
     with plt.rc_context(STYLE):
-        fig,axs=plt.subplots(1,2,figsize=(WIDTH,9.05),sharey=True)
-        for j,ax in enumerate(axs):
-            for k in range(4):
-                i=4*j+k;m=order[i]
-                vals=np.array([t.set_index('model').loc[m,'macro_f1'] for t in tables.values()],float)
-                pos=y+(k-1.5)*.19;ok=np.isfinite(vals)
-                ax.barh(pos[ok],vals[ok],height=.17,color=colors[i],label=labels[i])
-                ax.scatter(np.zeros((~ok).sum())+.015,pos[~ok],marker='x',color='#555555',s=16,zorder=3)
-            ax.set_xlim(0,1.02);ax.set_xticks([0,.25,.5,.75,1]);ax.tick_params(axis='x',labelsize=10)
-            ax.set_yticks(y,[{'esol':'ESOL','freesolv':'FreeSolv','lipophilicity':'Lipophilicity'}.get(n,n.upper()) for n in names]);ax.set_ylim(len(names)-.45,-.55);ax.tick_params(axis='y',labelsize=10)
-            ax.grid(axis='x',alpha=.25);ax.set_axisbelow(True);ax.set_xlabel('Macro-F1')
-            ax.legend(loc='lower left',bbox_to_anchor=(0,1.015),frameon=False,fontsize=10,
-                      ncol=1,borderaxespad=0,labelspacing=.25,handlelength=1.5,handletextpad=.5)
-            ax.text(0,1.17,'ab'[j],transform=ax.transAxes,fontsize=14,fontweight='bold')
-        axs[1].tick_params(axis='y',left=False,labelleft=False)
-        fig.subplots_adjust(left=.225,right=.975,bottom=.085,top=.815,wspace=.17)
-        fig.text(.225,.018,'×  Not available (see search status and metrics tables).',fontsize=10)
-        save(fig,outpath)
+        fig, axes = plt.subplots(1, 2, figsize=(WIDTH, 8.7), sharey=True)
+        for ax, metric, title in zip(axes, ['macro_binary_f1', 'macro_f1'],
+                                     ['Mean group-wise binary F1', 'Multiclass macro-F1']):
+            for i, rule in enumerate(RULE_NAMES):
+                scores = np.array([table.set_index('model').at[rule, metric] for table in tables.values()], float)
+                pos = y + (i - 1) * .24
+                available = np.isfinite(scores)
+                ax.barh(pos[available], scores[available], height=.19, color=RULE_COLORS[rule],
+                        label=model_names[rule])
+                ax.scatter(np.full((~available).sum(), .018), pos[~available], marker='x',
+                           color=RULE_COLORS[rule], s=17)
+            ax.set_xlim(0, 1.02)
+            ax.set_xticks([0, .5, 1])
+            ax.set_yticks(y, [dataset_names.get(n, n.upper()) for n in names])
+            ax.set_ylim(len(names) - .5, -.5)
+            ax.set_title(title, fontsize=10, pad=9)
+            ax.grid(axis='x', alpha=.24)
+            ax.set_axisbelow(True)
+        fig.subplots_adjust(left=.192, right=.975, bottom=.075, top=.88, wspace=.17)
+        handles, labels = axes[0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc='upper center', ncol=3, frameon=False, fontsize=9,
+                   handlelength=1.2, columnspacing=1.1, bbox_to_anchor=(.53, .975))
+        fig.text(.19, .02, '×  Confirmed score unavailable. See Table S4 for MCS audit status.', fontsize=9)
+        save(fig, outpath)
+
 
 def structural_figure(groups, output):
     from . import plot_study as pl

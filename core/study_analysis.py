@@ -265,7 +265,6 @@ def metrics(y,p):
 
 def eligible_columns(train, panel, xs, origins):
     base=np.arange(len(PHYS))
-    if panel=='physchem':return base
     support=xs[train].sum(axis=0)
     ok=(origins[train].sum(axis=0)>=3)&(support>=10)&(support<=len(train)-10)
     sc=len(PHYS)+np.flatnonzero(ok)
@@ -334,8 +333,8 @@ def evaluate_labels(X,xs,catalog,names,groups,labels,out,save=True,depth=4):
         for k,(tr,te) in enumerate(splits):
             assert not(set(groups[tr])&set(groups[te]));folds[te]=k
     if not len(ix):
-        empty_models=[(f'{p}_d{depth}',p,depth) for p in ['physchem','scaffold_only','scaffold_physchem']]
-        empty_models += [('scaffold_frequency','scaffold_only',None),('majority_baseline','none',None)]
+        empty_models=[(f'scaffold_physchem_d{depth}', 'scaffold_physchem', depth),
+                      ('scaffold_frequency', 'scaffold_only', None)]
         rows=[{'model':key,'panel':panel,'max_depth':d,'n_leaves':0 if d is not None else None,
             'n_features':None,'accuracy':None,'balanced_accuracy':None,'macro_f1':None,
             'train_accuracy':None,'train_balanced_accuracy':None,'train_macro_f1':None} for key,panel,d in empty_models]
@@ -352,45 +351,42 @@ def evaluate_labels(X,xs,catalog,names,groups,labels,out,save=True,depth=4):
             frame.to_csv(out/'oof_predictions.csv',index=False)
             write_json(out/'scaffold_frequency_rules.json',[])
         return {'metrics':rows,'models':{},'nodes':allnodes,'predictions':{},'fold_ids':folds,'used_features':[],'valid_cv':False}
-    for panel in ['physchem','scaffold_only','scaffold_physchem']:
-        key=f'{panel}_d{depth}';pred=np.full(n,-99,int)
-        for fold,(tr,te) in enumerate(splits):
-            cols=eligible_columns(tr,panel,xs,origins)
-            tree=fit_tree(X[tr],labels[tr],cols,depth)
-            pred[te]=tree_predict(tree,X[te],cols)
-            foldrows.append({'model':key,'fold':fold,'n_train':len(tr),'n_test':len(te),'n_features':len(cols),**metrics(labels[te],pred[te])})
-            if len(cols):
-                for f in sorted(set(tree.tree_.feature[tree.tree_.feature>=0])):
-                    used.append({'model':key,'fit':'cv','fold':fold,'feature':names[cols[f]]})
-        cols=eligible_columns(ix,panel,xs,origins)
-        tree=fit_tree(X[ix],labels[ix],cols,depth);fitted=tree_predict(tree,X[ix],cols)
-        sc=metrics(labels[ix],pred[ix]) if valid_cv else {'accuracy':None,'balanced_accuracy':None,'macro_f1':None}
-        rows.append({'model':key,'panel':panel,'max_depth':depth,'n_leaves':int(tree.get_n_leaves()),'n_features':len(cols),
-            **sc,**{'train_'+k:v for k,v in metrics(labels[ix],fitted).items()}})
-        models[key]={'tree':tree,'columns':cols,'feature_names':[names[j] for j in cols]}
-        allnodes[key]=node_records(tree,X[ix],cols,labels[ix],classes,names)
-        allpred[key]=pred
+    panel = 'scaffold_physchem'
+    key=f'{panel}_d{depth}';pred=np.full(n,-99,int)
+    for fold,(tr,te) in enumerate(splits):
+        cols=eligible_columns(tr,panel,xs,origins)
+        tree=fit_tree(X[tr],labels[tr],cols,depth)
+        pred[te]=tree_predict(tree,X[te],cols)
+        foldrows.append({'model':key,'fold':fold,'n_train':len(tr),'n_test':len(te),'n_features':len(cols),**metrics(labels[te],pred[te])})
         if len(cols):
             for f in sorted(set(tree.tree_.feature[tree.tree_.feature>=0])):
-                used.append({'model':key,'fit':'all_clustered_rows','fold':-1,'feature':names[cols[f]]})
-        if save:
-            (out/f'{key}_rules.txt').write_text(export_text(tree,feature_names=[names[j] for j in cols] if len(cols) else ['constant']))
-            if valid_cv:
-                pd.DataFrame(classification_report(labels[ix],pred[ix],labels=classes,output_dict=True,zero_division=0)).T.to_csv(out/f'{key}_class_report.csv')
-                pd.DataFrame(confusion_matrix(labels[ix],pred[ix],labels=classes),index=classes,columns=classes).to_csv(out/f'{key}_confusion.csv')
-    for key in ['scaffold_frequency','majority_baseline']:
-        pred=np.full(n,-99,int)
-        for fold,(tr,te) in enumerate(splits):
-            if key=='majority_baseline':pred[te]=Counter(labels[tr]).most_common(1)[0][0]
-            else:
-                cols=eligible_columns(tr,'scaffold_only',xs,origins)
-                pred[te],_=frequency_predict(X[tr],labels[tr],X[te],cols)
-        sc=metrics(labels[ix],pred[ix]) if valid_cv else {'accuracy':None,'balanced_accuracy':None,'macro_f1':None}
-        rows.append({'model':key,'panel':'scaffold_only' if key=='scaffold_frequency' else 'none','max_depth':None,
-            'n_leaves':None,'n_features':None,**sc})
-        allpred[key]=pred
-        if save and valid_cv:
+                used.append({'model':key,'fit':'cv','fold':fold,'feature':names[cols[f]]})
+    cols=eligible_columns(ix,panel,xs,origins)
+    tree=fit_tree(X[ix],labels[ix],cols,depth);fitted=tree_predict(tree,X[ix],cols)
+    sc=metrics(labels[ix],pred[ix]) if valid_cv else {'accuracy':None,'balanced_accuracy':None,'macro_f1':None}
+    rows.append({'model':key,'panel':panel,'max_depth':depth,'n_leaves':int(tree.get_n_leaves()),'n_features':len(cols),
+        **sc,**{'train_'+k:v for k,v in metrics(labels[ix],fitted).items()}})
+    models[key]={'tree':tree,'columns':cols,'feature_names':[names[j] for j in cols]}
+    allnodes[key]=node_records(tree,X[ix],cols,labels[ix],classes,names)
+    allpred[key]=pred
+    if len(cols):
+        for f in sorted(set(tree.tree_.feature[tree.tree_.feature>=0])):
+            used.append({'model':key,'fit':'all_clustered_rows','fold':-1,'feature':names[cols[f]]})
+    if save:
+        (out/f'{key}_rules.txt').write_text(export_text(tree,feature_names=[names[j] for j in cols] if len(cols) else ['constant']))
+        if valid_cv:
             pd.DataFrame(classification_report(labels[ix],pred[ix],labels=classes,output_dict=True,zero_division=0)).T.to_csv(out/f'{key}_class_report.csv')
+            pd.DataFrame(confusion_matrix(labels[ix],pred[ix],labels=classes),index=classes,columns=classes).to_csv(out/f'{key}_confusion.csv')
+
+    key = 'scaffold_frequency'
+    pred = np.full(n, -99, int)
+    for tr, te in splits:
+        cols = eligible_columns(tr, 'scaffold_only', xs, origins)
+        pred[te], _ = frequency_predict(X[tr], labels[tr], X[te], cols)
+    sc = metrics(labels[ix], pred[ix]) if valid_cv else {'accuracy': None, 'balanced_accuracy': None, 'macro_f1': None}
+    rows.append({'model': key, 'panel': 'scaffold_only', 'max_depth': None,
+                 'n_leaves': None, 'n_features': None, **sc})
+    allpred[key] = pred
     if save:
         pd.DataFrame(rows).to_csv(out/'model_metrics.csv',index=False)
         pd.DataFrame(foldrows).to_csv(out/'fold_metrics.csv',index=False)
